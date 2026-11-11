@@ -1,69 +1,120 @@
-import Image from "next/image";
+"use client";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { gpa, bySemester, type Course, type Scale } from "@/lib/cgpa";
+
+type School = { id: string; name: string; grades: Scale };
 
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+  const router = useRouter();
+  const [schools, setSchools] = useState<School[]>([]);
+  const [school, setSchool] = useState<School | null>(null);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState("");
+  const [form, setForm] = useState({ semester: "", code: "", credits: "", grade: "" });
+
+  async function load() {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return router.replace("/login");
+
+    const { data: all } = await supabase.from("schools").select("*").order("name");
+    setSchools(all ?? []);
+
+    const { data: profile } = await supabase.from("profiles").select("school_id").maybeSingle();
+    setSchool(all?.find((s) => s.id === profile?.school_id) ?? null);
+
+    const { data: c } = await supabase.from("courses").select("*").order("created_at");
+    setCourses(c ?? []);
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, []);
+
+  async function chooseSchool(id: string) {
+    const { data: { user } } = await supabase.auth.getUser();
+    await supabase.from("profiles").upsert({ user_id: user!.id, school_id: id });
+    load();
+  }
+
+  async function addCourse(e: React.FormEvent) {
+    e.preventDefault();
+    const grade = form.grade.toUpperCase();
+    if (!(grade in school!.grades))
+      return alert(`Grade must be one of: ${Object.keys(school!.grades).join(", ")}`);
+    await supabase.from("courses").insert({
+      semester: form.semester, code: form.code.toUpperCase(),
+      credits: Number(form.credits), grade,
+    });
+    setForm({ ...form, code: "", credits: "", grade: "" });
+    load();
+  }
+
+  async function remove(id: string) {
+    await supabase.from("courses").delete().eq("id", id);
+    load();
+  }
+
+  const field = (k: keyof typeof form, placeholder: string) => (
+    <input required className="rounded border p-2" placeholder={placeholder}
+      value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+  );
+
+  if (loading) return <p className="p-6">Loading...</p>;
+
+  if (!school)
+    return (
+      <main className="mx-auto max-w-md space-y-3 p-6">
+        <h1 className="text-xl font-bold">Choose your school</h1>
+        <input className="w-full rounded border p-2" placeholder="Search..."
+          value={q} onChange={(e) => setQ(e.target.value)} />
+        {schools
+          .filter((s) => s.name.toLowerCase().includes(q.toLowerCase()))
+          .map((s) => (
+            <button key={s.id} onClick={() => chooseSchool(s.id)}
+              className="block w-full rounded border p-3 text-left">{s.name}</button>
+          ))}
+        {schools.length === 0 && <p>No schools added yet.</p>}
       </main>
-    </div>
+    );
+
+  return (
+    <main className="mx-auto max-w-md space-y-4 p-6">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">CGPA: {gpa(courses, school.grades).toFixed(2)}</h1>
+          <p className="text-sm">{school.name}</p>
+        </div>
+        <div className="space-x-3">
+          <button onClick={() => setSchool(null)}>Change school</button>
+          <button onClick={() => supabase.auth.signOut().then(() => router.replace("/login"))}>
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <ul>
+        {bySemester(courses, school.grades).map((s) => (
+          <li key={s.semester}>{s.semester}: {s.gpa.toFixed(2)}</li>
+        ))}
+      </ul>
+
+      <form onSubmit={addCourse} className="grid grid-cols-2 gap-2">
+        {field("semester", "Semester (e.g. Y1S1)")}
+        {field("code", "Course code")}
+        {field("credits", "Credit units")}
+        {field("grade", "Grade (e.g. A)")}
+        <button className="col-span-2 rounded border p-2">Add course</button>
+      </form>
+
+      <ul className="divide-y">
+        {courses.map((c) => (
+          <li key={c.id} className="flex justify-between py-2">
+            <span>{c.semester} | {c.code} | {c.credits}u | {c.grade}</span>
+            <button onClick={() => remove(c.id)}>Delete</button>
+          </li>
+        ))}
+      </ul>
+    </main>
   );
 }
