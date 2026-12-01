@@ -3,6 +3,13 @@ export type Course = {
   id: string; semester: string; code: string; credits: number; grade: string;
 };
 
+export function gradeScaleForSchool(name: string, scale: Scale): Scale {
+  const schoolName = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!schoolName.includes("unizik") && !schoolName.includes("nnamdiazikiwe")) return scale;
+
+  return { A: 5, B: 4, C: 3, D: 2, E: 1, F: 0 };
+}
+
 export function gpa(courses: Course[], scale: Scale): number {
   let points = 0, credits = 0;
   for (const c of courses) {

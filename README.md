@@ -5,8 +5,10 @@ Stride is a student-focused CGPA tracker. Keep course results together, follow G
 ## What you can do
 
 - Calculate a weighted cumulative GPA using your institution's grade scale.
+- Use UNIZIK's 5-point grading scale (A=5 through F=0).
 - Add and remove course results, or search and filter the course list.
-- Import results from `.xlsx`, `.xls`, or `.csv` spreadsheets.
+- Clear all course results after confirmation to start a fresh record.
+- Import results from `.xlsx`, `.xls`, or `.csv` spreadsheets; existing course/semester pairs and duplicate rows in the file are skipped.
 - Export your course record as an Excel workbook.
 - Review credits earned and GPA by semester.
 - Set a GPA goal, saved locally in your browser.

@@ -841,6 +841,21 @@ select:focus-visible {
   align-items: center;
 }
 
+.course-heading-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.clear-results-button {
+  color: #b27668;
+}
+
+.clear-results-button:hover:not(:disabled) {
+  color: #a64f3f;
+}
+
 .heading-count {
   display: inline-grid;
   min-width: 21px;
@@ -1894,6 +1909,10 @@ select:focus-visible {
   .courses-panel {
     margin-top: 10px;
     padding: 17px 14px 0;
+  }
+
+  .course-heading-actions {
+    gap: 8px;
   }
 
   .course-toolbar {

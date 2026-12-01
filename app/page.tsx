@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
-import { bySemester, gpa, type Course, type Scale } from "@/lib/cgpa";
+import { bySemester, gpa, gradeScaleForSchool, type Course, type Scale } from "@/lib/cgpa";
 
 type School = { id: string; name: string; grades: Scale };
 type Notice = { message: string; tone: "success" | "error" };
@@ -24,6 +24,9 @@ type IconName =
 
 const normalizeKey = (value: unknown) =>
   String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+const courseKey = (semester: string, code: string) =>
+  `${normalizeKey(semester)}::${normalizeKey(code)}`;
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -170,6 +173,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [clearingResults, setClearingResults] = useState(false);
   const [q, setQ] = useState("");
   const [semesterFilter, setSemesterFilter] = useState("all");
   const [form, setForm] = useState({ semester: "", code: "", credits: "", grade: "" });
@@ -203,7 +207,10 @@ export default function Home() {
       if (profileResult.error) throw profileResult.error;
       if (coursesResult.error) throw coursesResult.error;
 
-      const all = (schoolsResult.data ?? []) as School[];
+      const all = ((schoolsResult.data ?? []) as School[]).map((item) => ({
+        ...item,
+        grades: gradeScaleForSchool(item.name, item.grades),
+      }));
       setSchools(all);
       setSchool(all.find((item) => item.id === profileResult.data?.school_id) ?? null);
       setCourses((coursesResult.data ?? []) as Course[]);
@@ -288,7 +295,7 @@ export default function Home() {
 
   async function addCourse(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!school) return;
+    if (!school || clearingResults) return;
     const grade = Object.keys(school.grades).find(
       (item) => item.toLowerCase() === form.grade.trim().toLowerCase(),
     );
@@ -323,7 +330,7 @@ export default function Home() {
   }
 
   async function uploadResults(file: File) {
-    if (!school) return;
+    if (!school || clearingResults) return;
 
     try {
       setUploading(true);
@@ -422,11 +429,32 @@ export default function Home() {
         );
       }
 
-      const { error } = await supabase.from("courses").insert(imported);
+      const existingKeys = new Set(
+        courses.map((course) => courseKey(course.semester, course.code)),
+      );
+      const importedKeys = new Set<string>();
+      const newCourses = imported.filter((course) => {
+        const key = courseKey(course.semester, course.code);
+        if (existingKeys.has(key) || importedKeys.has(key)) return false;
+        importedKeys.add(key);
+        return true;
+      });
+      const skippedDuplicates = imported.length - newCourses.length;
+
+      if (!newCourses.length) {
+        await load();
+        notify(`All ${imported.length} results already exist in your record. Nothing was added.`);
+        return;
+      }
+
+      const { error } = await supabase.from("courses").insert(newCourses);
       if (error) throw error;
 
       await load();
-      notify(`Imported ${imported.length} course ${imported.length === 1 ? "result" : "results"}. Incomplete rows were skipped.`);
+      const duplicateMessage = skippedDuplicates
+        ? ` Skipped ${skippedDuplicates} duplicate ${skippedDuplicates === 1 ? "result" : "results"}.`
+        : "";
+      notify(`Imported ${newCourses.length} new ${newCourses.length === 1 ? "course result" : "course results"}.${duplicateMessage} Incomplete rows were skipped.`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not import spreadsheet data.", "error");
     } finally {
@@ -435,6 +463,7 @@ export default function Home() {
   }
 
   async function removeCourse(course: Course) {
+    if (clearingResults) return;
     if (!window.confirm(`Remove ${course.code} from ${course.semester}?`)) return;
     try {
       const { error } = await supabase.from("courses").delete().eq("id", course.id);
@@ -443,6 +472,40 @@ export default function Home() {
       notify(`${course.code} was removed from your record.`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not remove this course.", "error");
+    }
+  }
+
+  async function clearAllResults() {
+    if (!courses.length || clearingResults || uploading || saving) return;
+    const confirmed = window.confirm(
+      `Permanently delete all ${courses.length} course results? Your account and institution will stay, but this cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setClearingResults(true);
+    try {
+      const courseIds = courses.map((course) => course.id);
+      const { data, error } = await supabase
+        .from("courses")
+        .delete()
+        .in("id", courseIds)
+        .select("id");
+      if (error) throw error;
+
+      const removedIds = new Set((data ?? []).map((course) => course.id));
+      if (removedIds.size !== courseIds.length) {
+        await load();
+        throw new Error(`Only ${removedIds.size} of ${courseIds.length} course results could be deleted. Refresh and try again.`);
+      }
+
+      setCourses([]);
+      setQ("");
+      setSemesterFilter("all");
+      notify("All course results have been cleared. Your account and institution are unchanged.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not clear your course results.", "error");
+    } finally {
+      setClearingResults(false);
     }
   }
 
@@ -590,7 +653,7 @@ export default function Home() {
               <p className="heading-subtitle">A clear view of how far you’ve come — and where you’re headed.</p>
             </div>
             <div className="heading-actions">
-              <button className="button button-secondary" onClick={() => fileInput.current?.click()} disabled={uploading}>
+              <button className="button button-secondary" onClick={() => fileInput.current?.click()} disabled={uploading || clearingResults || saving}>
                 <Icon name="upload" size={17} />{uploading ? "Importing…" : "Import results"}
               </button>
               <input
@@ -598,13 +661,14 @@ export default function Home() {
                 className="visually-hidden"
                 type="file"
                 accept=".xlsx,.xls,.csv"
+                disabled={uploading || clearingResults || saving}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) void uploadResults(file);
                   event.target.value = "";
                 }}
               />
-              <button className="button button-primary" onClick={() => setShowCourseForm(true)}>
+              <button className="button button-primary" onClick={() => setShowCourseForm(true)} disabled={clearingResults}>
                 <Icon name="plus" size={18} /> Add a course
               </button>
             </div>
@@ -725,9 +789,18 @@ export default function Home() {
                 <p className="eyebrow">THE DETAILS</p>
                 <h2>Your courses <span className="heading-count">{courses.length}</span></h2>
               </div>
-              <button className="text-button export-button" onClick={exportResults} disabled={!courses.length}>
-                <Icon name="download" size={16} /> Export
-              </button>
+              <div className="course-heading-actions">
+                <button
+                  className="text-button clear-results-button"
+                  onClick={() => void clearAllResults()}
+                  disabled={!courses.length || clearingResults || uploading || saving}
+                >
+                  <Icon name="trash" size={15} />{clearingResults ? "Clearing…" : "Clear all"}
+                </button>
+                <button className="text-button export-button" onClick={exportResults} disabled={!courses.length || clearingResults}>
+                  <Icon name="download" size={16} /> Export
+                </button>
+              </div>
             </div>
 
             <div className="course-toolbar">
@@ -768,7 +841,7 @@ export default function Home() {
                           <td>{course.credits}<span className="credit-unit"> cr</span></td>
                           <td><span className={`grade-pill ${gradeTone}`}>{course.grade}</span></td>
                           <td className="course-actions">
-                            <button className="icon-button delete-course" onClick={() => void removeCourse(course)} aria-label={`Remove ${course.code}`}>
+                            <button className="icon-button delete-course" onClick={() => void removeCourse(course)} aria-label={`Remove ${course.code}`} disabled={clearingResults}>
                               <Icon name="trash" size={16} />
                             </button>
                           </td>
@@ -853,7 +926,7 @@ export default function Home() {
               </label>
               <div className="modal-actions">
                 <button className="button button-secondary" type="button" onClick={() => setShowCourseForm(false)}>Cancel</button>
-                <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save course"}</button>
+                <button className="button button-primary" type="submit" disabled={saving || clearingResults}>{saving ? "Saving…" : "Save course"}</button>
               </div>
             </form>
           </section>
