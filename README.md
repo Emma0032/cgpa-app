@@ -6,7 +6,7 @@ Stride is a student-focused CGPA tracker. Keep course results together, follow G
 
 - Calculate a weighted cumulative GPA using your institution's grade scale.
 - Use UNIZIK's 5-point grading scale (A=5 through F=0).
-- Estimate degree classification for University of Ibadan students admitted from 2016/17 onward and University of Ilorin B.Eng. Computer Engineering students.
+- Estimate degree classification for University of Ibadan using its published 4-point bands.
 - Add and remove course results, or search and filter the course list.
 - Clear all course results after confirmation to start a fresh record.
 - Import results from `.xlsx`, `.xls`, or `.csv` spreadsheets; existing course/semester pairs and duplicate rows in the file are skipped.
@@ -34,11 +34,11 @@ The app uses Supabase Auth and the configured `schools`, `profiles`, and `course
 
 ## Add supported university grading schemes
 
-Run [`supabase/seeds/nigerian-universities.sql`](./supabase/seeds/nigerian-universities.sql) in the Supabase SQL Editor to add University of Ibadan's 2016/17+ 4-point scale and University of Ilorin's B.Eng. Computer Engineering 5-point scale. The seed expects `public.schools` to have `name`, JSONB `grades`, and an automatically generated `id`; it skips rows with matching names when re-run.
+Run [`supabase/seeds/nigerian-universities.sql`](./supabase/seeds/nigerian-universities.sql) in the Supabase SQL Editor to add the federal universities listed by the NUC. Each row uses only the university's name. Other than University of Ibadan's published 4-point scheme, the added universities are assumed to use a 5-point A-to-F scale; verify a university's actual grading regulations before relying on calculations. The seed expects `public.schools` to have `name`, JSONB `grades`, and an automatically generated `id`; it skips rows with matching names when re-run.
 
-Classification bands are shown as current GPA estimates, not awarded degrees. The Ibadan 4-point rules differ for students admitted before 2016/17, and the Ilorin source covers B.Eng. Computer Engineering specifically. Other institutions show no classification unless their official bands have been verified.
+Classification bands are shown as current GPA estimates, not awarded degrees. Ibadan's published 4-point scheme and classification apply to intakes from 2016/17 onward; older regulations may differ. Other institutions show no classification unless their official bands have been verified.
 
 Sources:
 
 - [University of Ibadan: new grading system and degree classifications](https://ui.edu.ng/news/re-newly-approved-grading-system-and-minimum-units-be-registered-and-passed-students-each)
-- [University of Ilorin, Computer Engineering: grading system and degree classifications](https://cpe.engineering.unilorin.edu.ng/about/curriculum-program/)
+- [NUC: Federal Universities](https://www.nuc.edu.ng/nigerian-univerisities/federal-univeristies/)

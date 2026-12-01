@@ -20,7 +20,7 @@ export function degreeClassificationForSchool(name: string, cgpa: number): Degre
   const schoolName = name.toLowerCase().replace(/[^a-z0-9]/g, "");
   let bands: ClassificationBand[];
 
-  if (schoolName.includes("universityofibadan") && schoolName.includes("201617")) {
+  if (schoolName.includes("universityofibadan")) {
     bands = [
       { minimum: 3.5, label: "First Class" },
       { minimum: 3, label: "Second Class Upper" },
