@@ -4,7 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
-import { bySemester, gpa, gradeScaleForSchool, type Course, type Scale } from "@/lib/cgpa";
+import {
+  bySemester,
+  degreeClassificationForSchool,
+  gpa,
+  gradeScaleForSchool,
+  type Course,
+  type Scale,
+} from "@/lib/cgpa";
 
 type School = { id: string; name: string; grades: Scale };
 type Notice = { message: string; tone: "success" | "error" };
@@ -263,6 +270,9 @@ export default function Home() {
   );
   const maxGrade = school ? Math.max(...Object.values(school.grades), 0) : 0;
   const currentGpa = school ? gpa(courses, school.grades) : 0;
+  const degreeClassification = school
+    ? degreeClassificationForSchool(school.name, currentGpa)
+    : { status: "unsupported" as const };
   const totalCredits = courses.reduce((total, course) => total + Number(course.credits || 0), 0);
   const courseSemesters = [...new Set(courses.map((course) => course.semester))];
   const filteredCourses = courses
@@ -725,6 +735,24 @@ export default function Home() {
               <span className="metric-label">Semesters tracked</span>
               <strong className="metric-value">{semesters.length}</strong>
               <span className="metric-footnote">Your learning timeline</span>
+            </article>
+            <article className="metric-card">
+              <span className="metric-icon metric-icon-lilac"><Icon name="spark" size={19} /></span>
+              <span className="metric-label">Degree class estimate</span>
+              <strong className="metric-value metric-classification-value">
+                {!courses.length
+                  ? "—"
+                  : degreeClassification.status === "classified"
+                    ? degreeClassification.label
+                    : degreeClassification.status === "below-threshold"
+                      ? "Below pass threshold"
+                      : "Not available"}
+              </strong>
+              <span className="metric-footnote">
+                {degreeClassification.status === "unsupported"
+                  ? "No verified bands for this institution"
+                  : "Current GPA only; not an awarded degree"}
+              </span>
             </article>
           </section>
 
