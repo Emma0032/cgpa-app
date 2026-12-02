@@ -1,4 +1,5 @@
 export type Scale = Record<string, number>;
+export type FallbackScale = "4.0" | "5.0";
 export type Course = {
   id: string; semester: string; code: string; credits: number; grade: string;
 };
@@ -8,6 +9,12 @@ export type DegreeClassification =
   | { status: "unsupported" };
 
 type ClassificationBand = { minimum: number; label: string };
+
+export function fallbackGradeScale(scale: FallbackScale): Scale {
+  return scale === "4.0"
+    ? { A: 4, B: 3, C: 2, D: 1, F: 0 }
+    : { A: 5, B: 4, C: 3, D: 2, E: 1, F: 0 };
+}
 
 export function gradeScaleForSchool(name: string, scale: Scale): Scale {
   const schoolName = name.toLowerCase().replace(/[^a-z0-9]/g, "");

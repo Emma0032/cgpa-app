@@ -842,6 +842,59 @@ select:focus-visible {
   scroll-margin-top: 20px;
 }
 
+.degree-progress {
+  margin-top: 14px;
+  padding: 19px 22px;
+}
+
+.degree-progress-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.degree-progress-heading h2 {
+  margin: 3px 0 0;
+  color: #34443c;
+  font-size: 15px;
+  font-weight: 630;
+}
+
+.degree-progress-heading > strong {
+  color: #3e765e;
+  font-size: 13px;
+}
+
+.degree-progress-heading > strong span {
+  color: #89968e;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.degree-progress-track {
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  margin-top: 15px;
+  border-radius: 99px;
+  background: #edf3ef;
+}
+
+.degree-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #61ad8d, #a4d5ba);
+  transition: width 350ms ease;
+}
+
+.degree-progress > p {
+  margin: 8px 0 0;
+  color: #8b9890;
+  font-size: 9px;
+}
+
 .courses-heading {
   align-items: center;
 }
@@ -1194,7 +1247,9 @@ select:focus-visible {
 }
 
 .course-modal {
-  width: min(100%, 450px);
+  width: min(100%, 740px);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
   padding: 25px;
   border: 1px solid #edf1ee;
   border-radius: 17px;
@@ -1262,6 +1317,38 @@ select:focus-visible {
   grid-template-columns: 1fr 1fr;
   gap: 15px 12px;
   margin-top: 23px;
+}
+
+.course-entry-list {
+  display: grid;
+  gap: 10px;
+}
+
+.course-entry-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(74px, 0.65fr) minmax(115px, 0.9fr) 30px;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #edf1ee;
+  border-radius: 10px;
+  background: #fbfcfb;
+}
+
+.remove-course-row {
+  margin-bottom: 5px;
+  color: #a56d62;
+}
+
+.remove-course-row:disabled {
+  color: #c4ccc7;
+  cursor: not-allowed;
+}
+
+.add-course-row {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: -6px;
 }
 
 .form-field {
@@ -1411,7 +1498,7 @@ select:focus-visible {
 }
 
 .onboarding-card {
-  width: min(100%, 450px);
+  width: min(100%, 650px);
   margin: 76px auto 0;
   padding: 32px;
   border: 1px solid #e7ede8;
@@ -1441,6 +1528,42 @@ select:focus-visible {
 
 .onboarding-card > .muted-copy {
   margin: 9px 0 20px;
+}
+
+.onboarding-form {
+  display: grid;
+  gap: 15px;
+  margin-top: 20px;
+}
+
+.profile-fields-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px 12px;
+}
+
+.profile-fields-grid small {
+  color: #9aa59f;
+  font-size: 9px;
+  font-weight: 450;
+}
+
+.profile-fallback-toggle {
+  justify-self: start;
+  margin-top: -7px;
+}
+
+.selected-institution {
+  margin: -5px 0 0;
+  color: #528068;
+  font-size: 10px;
+}
+
+.profile-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 3px;
 }
 
 .institution-search {
@@ -1479,6 +1602,11 @@ select:focus-visible {
 .school-option:hover:not(:disabled) {
   border-color: #e5eee8;
   background: #f7faf8;
+}
+
+.school-option-selected {
+  border-color: #c8e1d3;
+  background: #f3f9f5;
 }
 
 .school-option:disabled {
@@ -1800,6 +1928,13 @@ select:focus-visible {
     border-radius: 9px;
   }
 
+  .mobile-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .mobile-profile,
   .mobile-signout {
     padding: 6px 0 6px 8px;
     border: 0;
@@ -1807,6 +1942,11 @@ select:focus-visible {
     color: #76847c;
     font-size: 10px;
     cursor: pointer;
+  }
+
+  .mobile-profile {
+    color: #34775d;
+    font-weight: 650;
   }
 
   .page-container {
@@ -2012,6 +2152,23 @@ select:focus-visible {
     padding: 21px;
   }
 
+  .course-entry-row {
+    grid-template-columns: minmax(0, 1fr) minmax(72px, 0.6fr) 30px;
+  }
+
+  .course-entry-row .form-field:first-child {
+    grid-column: 1 / 3;
+  }
+
+  .course-entry-row .form-field:nth-child(3) {
+    grid-column: 1 / 3;
+  }
+
+  .course-entry-row .remove-course-row {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
   .toast {
     right: 12px;
     bottom: 12px;
@@ -2024,6 +2181,20 @@ select:focus-visible {
   .onboarding-card {
     margin-top: 48px;
     padding: 24px 20px;
+  }
+
+  .profile-fields-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .degree-progress {
+    padding: 16px;
+  }
+
+  .degree-progress-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
   }
 
   .auth-page {
@@ -2576,4 +2747,329 @@ select:focus-visible {
     gap: 10px;
     padding: 18px 0;
   }
+}
+
+.theme-toggle {
+  position: fixed;
+  z-index: 30;
+  right: 20px;
+  bottom: 20px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid #dfe8e2;
+  border-radius: 50%;
+  background: #fff;
+  color: #355b4a;
+  box-shadow: 0 5px 20px #13281c24;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.theme-toggle:hover {
+  background: #edf6f1;
+  transform: translateY(-1px);
+}
+
+.theme-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e3ebe6;
+  --muted: #9eada5;
+  --line: #2b3a34;
+  --paper: #101816;
+  --white: #17211e;
+  --green: #63ad8b;
+  --green-dark: #193d37;
+  --green-soft: #1d3029;
+  --mint: #92dfc5;
+}
+
+html[data-theme="dark"] body {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .sidebar,
+html[data-theme="dark"] .mobile-header {
+  border-color: #2b3a34;
+  background: #141f1b;
+}
+
+html[data-theme="dark"] .sidebar-label,
+html[data-theme="dark"] .institution-name small,
+html[data-theme="dark"] .sidebar-footer,
+html[data-theme="dark"] .breadcrumb,
+html[data-theme="dark"] .topline-right,
+html[data-theme="dark"] .heading-subtitle,
+html[data-theme="dark"] .metric-footnote,
+html[data-theme="dark"] .panel-meta,
+html[data-theme="dark"] .chart-labels span,
+html[data-theme="dark"] .goal-note,
+html[data-theme="dark"] .degree-progress-heading > strong span,
+html[data-theme="dark"] .degree-progress > p,
+html[data-theme="dark"] .course-table th,
+html[data-theme="dark"] .course-table td,
+html[data-theme="dark"] .course-empty p,
+html[data-theme="dark"] .muted-copy,
+html[data-theme="dark"] .no-schools,
+html[data-theme="dark"] .landing-nav-link,
+html[data-theme="dark"] .landing-secondary-cta,
+html[data-theme="dark"] .landing-intro,
+html[data-theme="dark"] .landing-note,
+html[data-theme="dark"] .landing-preview-top,
+html[data-theme="dark"] .landing-preview-label,
+html[data-theme="dark"] .landing-preview-body > p:not(.landing-preview-label),
+html[data-theme="dark"] .landing-preview-footer,
+html[data-theme="dark"] .landing-section-heading > p:last-child,
+html[data-theme="dark"] .landing-feature-card p,
+html[data-theme="dark"] .landing-footer,
+html[data-theme="dark"] .auth-subtitle,
+html[data-theme="dark"] .auth-privacy {
+  color: #9eada5;
+}
+
+html[data-theme="dark"] .nav-item {
+  color: #a7b5ad;
+}
+
+html[data-theme="dark"] .nav-item:hover,
+html[data-theme="dark"] .nav-item.active {
+  background: #20372d;
+  color: #a2d8bb;
+}
+
+html[data-theme="dark"] .nav-count,
+html[data-theme="dark"] .institution-card,
+html[data-theme="dark"] .metric-card,
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .course-modal,
+html[data-theme="dark"] .toast,
+html[data-theme="dark"] .onboarding-card,
+html[data-theme="dark"] .landing-preview,
+html[data-theme="dark"] .landing-feature-card {
+  border-color: #2b3a34;
+  background: #17211e;
+}
+
+html[data-theme="dark"] .institution-card:hover {
+  border-color: #426654;
+  background: #1a2823;
+}
+
+html[data-theme="dark"] .brand,
+html[data-theme="dark"] .institution-name,
+html[data-theme="dark"] .breadcrumb strong,
+html[data-theme="dark"] .page-heading h1,
+html[data-theme="dark"] .metric-value,
+html[data-theme="dark"] .panel-heading h2,
+html[data-theme="dark"] .goal-current,
+html[data-theme="dark"] .degree-progress-heading h2,
+html[data-theme="dark"] .degree-progress-heading > strong,
+html[data-theme="dark"] .course-table td strong,
+html[data-theme="dark"] .course-empty h3,
+html[data-theme="dark"] .modal-heading h2,
+html[data-theme="dark"] .form-field,
+html[data-theme="dark"] .onboarding-brand,
+html[data-theme="dark"] .onboarding-card h1,
+html[data-theme="dark"] .school-option,
+html[data-theme="dark"] .auth-card h2,
+html[data-theme="dark"] .auth-switch,
+html[data-theme="dark"] .landing-copy h1,
+html[data-theme="dark"] .landing-section-heading h2,
+html[data-theme="dark"] .landing-feature-card h3,
+html[data-theme="dark"] .landing-next-step h2,
+html[data-theme="dark"] .landing-preview-body h2 {
+  color: #e3ebe6;
+}
+
+html[data-theme="dark"] .topline,
+html[data-theme="dark"] .course-table th,
+html[data-theme="dark"] .course-table td,
+html[data-theme="dark"] .landing-header,
+html[data-theme="dark"] .landing-features {
+  border-color: #2b3a34;
+}
+
+html[data-theme="dark"] .button-secondary,
+html[data-theme="dark"] .search-field,
+html[data-theme="dark"] .filter-field,
+html[data-theme="dark"] .form-field input,
+html[data-theme="dark"] .form-field select,
+html[data-theme="dark"] .goal-input-wrap input,
+html[data-theme="dark"] .course-entry-row {
+  border-color: #35473f;
+  background: #1b2925;
+  color: #dce7e1;
+}
+
+html[data-theme="dark"] .button-secondary:hover:not(:disabled) {
+  border-color: #4a6c59;
+  background: #22342d;
+}
+
+html[data-theme="dark"] .search-field input,
+html[data-theme="dark"] .form-field input::placeholder {
+  color: #a9b8af;
+}
+
+html[data-theme="dark"] .search-field input::placeholder {
+  color: #82938a;
+}
+
+html[data-theme="dark"] .school-option:hover:not(:disabled),
+html[data-theme="dark"] .school-option-selected {
+  border-color: #385847;
+  background: #20342b;
+}
+
+html[data-theme="dark"] .school-monogram {
+  background: #30362e;
+  color: #d2c19a;
+}
+
+html[data-theme="dark"] .selected-institution,
+html[data-theme="dark"] .text-button,
+html[data-theme="dark"] .mobile-profile {
+  color: #8ec7a8;
+}
+
+html[data-theme="dark"] .text-button:hover:not(:disabled) {
+  color: #b4e1c5;
+}
+
+html[data-theme="dark"] .course-avatar,
+html[data-theme="dark"] .semester-tag,
+html[data-theme="dark"] .nav-count,
+html[data-theme="dark"] .clear-search,
+html[data-theme="dark"] .toast-close:hover {
+  background: #26342e;
+  color: #b4c3b9;
+}
+
+html[data-theme="dark"] .course-table tbody tr:hover {
+  background: #192622;
+}
+
+html[data-theme="dark"] .course-empty,
+html[data-theme="dark"] .chart-empty {
+  color: #a5b4ab;
+}
+
+html[data-theme="dark"] .chart-gridline {
+  stroke: #34443d;
+}
+
+html[data-theme="dark"] .chart-line {
+  stroke: #78c29d;
+}
+
+html[data-theme="dark"] .chart-dot {
+  fill: #17211e;
+  stroke: #92dfb7;
+}
+
+html[data-theme="dark"] .goal-progress,
+html[data-theme="dark"] .degree-progress-track {
+  background: #293832;
+}
+
+html[data-theme="dark"] .course-entry-row {
+  border-color: #2d3e36;
+}
+
+html[data-theme="dark"] .toast-close {
+  color: #a8b7ae;
+}
+
+html[data-theme="dark"] .toast-close:hover {
+  background: #26342e;
+}
+
+html[data-theme="dark"] .screen-state,
+html[data-theme="dark"] .screen-state h1 {
+  color: #c4d0c8;
+}
+
+html[data-theme="dark"] .onboarding-screen {
+  background:
+    radial-gradient(ellipse at 50% 25%, #1c362e 0, transparent 43%),
+    #101816;
+}
+
+html[data-theme="dark"] .onboarding-orbit,
+html[data-theme="dark"] .modal-icon,
+html[data-theme="dark"] .brand-mark {
+  background: #20382d;
+  color: #92c9a9;
+}
+
+html[data-theme="dark"] .error-mark,
+html[data-theme="dark"] .auth-message-error {
+  background: #3a2823;
+  color: #e2a38e;
+}
+
+html[data-theme="dark"] .auth-page,
+html[data-theme="dark"] .auth-form-side {
+  background: #101816;
+}
+
+html[data-theme="dark"] .auth-card > .eyebrow,
+html[data-theme="dark"] .auth-switch button,
+html[data-theme="dark"] .landing-copy h1 span {
+  color: #83c29e;
+}
+
+html[data-theme="dark"] .auth-switch button:hover {
+  color: #b1dfbf;
+}
+
+html[data-theme="dark"] .auth-message-success {
+  background: #20382d;
+  color: #a5d7b6;
+}
+
+html[data-theme="dark"] .landing-preview-body {
+  background:
+    radial-gradient(ellipse at 100% 0%, #20372d 0, transparent 39%),
+    #17211e;
+}
+
+html[data-theme="dark"] .landing-preview-chart {
+  border-color: #34443d;
+  background: repeating-linear-gradient(to bottom, transparent 0 26px, #2a3932 27px);
+}
+
+html[data-theme="dark"] .landing-preview-chart span {
+  background: linear-gradient(180deg, #5caa7e, #263d30);
+}
+
+html[data-theme="dark"] .landing-next-step {
+  border-color: #2b3a34;
+  background: linear-gradient(110deg, #1a2d25, #17211e);
+}
+
+html[data-theme="dark"] .theme-toggle {
+  border-color: #3a4b43;
+  background: #1c2924;
+  color: #e4c978;
+  box-shadow: 0 5px 20px #00000052;
+}
+
+html[data-theme="dark"] .theme-toggle:hover {
+  background: #293a32;
+}
+
+html[data-theme="dark"] .toast {
+  box-shadow: 0 12px 36px #0000004a;
+}
+
+html[data-theme="dark"] .toast-error {
+  border-color: #68453a;
 }

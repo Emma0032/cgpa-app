@@ -7,13 +7,39 @@ import { supabase } from "@/lib/supabase";
 import {
   bySemester,
   degreeClassificationForSchool,
+  fallbackGradeScale,
   gpa,
   gradeScaleForSchool,
+  type FallbackScale,
   type Course,
   type Scale,
 } from "@/lib/cgpa";
 
 type School = { id: string; name: string; grades: Scale };
+type Profile = {
+  user_id: string;
+  school_id: string | null;
+  institution_name: string | null;
+  grading_scale: Scale | null;
+  academic_calendar: "semesters" | "trimesters" | null;
+  program: string | null;
+  current_level: string | null;
+  current_term: string | null;
+  graduation_credits: number | string | null;
+};
+type ProfileDraft = {
+  schoolId: string;
+  customInstitution: boolean;
+  institutionName: string;
+  fallbackScale: FallbackScale;
+  academicCalendar: "semesters" | "trimesters";
+  program: string;
+  currentLevel: string;
+  currentTerm: string;
+  graduationCredits: string;
+};
+type CourseFormRow = { id: string; code: string; credits: string; grade: string };
+type CourseFormState = { year: string; term: string; rows: CourseFormRow[] };
 type Notice = { message: string; tone: "success" | "error" };
 type IconName =
   | "book"
@@ -34,6 +60,49 @@ const normalizeKey = (value: unknown) =>
 
 const courseKey = (semester: string, code: string) =>
   `${normalizeKey(semester)}::${normalizeKey(code)}`;
+
+const createCourseFormRow = (id: string): CourseFormRow => ({
+  id,
+  code: "",
+  credits: "",
+  grade: "",
+});
+
+const termsForCalendar = (calendar: ProfileDraft["academicCalendar"]) =>
+  calendar === "trimesters"
+    ? ["Trimester 1", "Trimester 2", "Trimester 3"]
+    : ["Semester 1", "Semester 2"];
+
+function academicRecordLoadError(error: unknown): string {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" &&
+          error !== null &&
+          "message" in error &&
+          typeof error.message === "string"
+        ? error.message
+        : typeof error === "string"
+          ? error
+          : "Could not load your academic record.";
+  const normalizedMessage = message.toLowerCase();
+  const missingAcademicProfileField = [
+    "institution_name",
+    "grading_scale",
+    "academic_calendar",
+    "program",
+    "current_level",
+    "current_term",
+    "graduation_credits",
+  ].some((field) => normalizedMessage.includes(field)) &&
+    (normalizedMessage.includes("column") ||
+      normalizedMessage.includes("schema cache") ||
+      normalizedMessage.includes("does not exist"));
+
+  return missingAcademicProfileField
+    ? "Your database is missing the academic profile fields. Run supabase/academic-profile-fields.sql in the Supabase SQL Editor, then try again."
+    : message;
+}
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -113,7 +182,15 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   );
 }
 
-function GradeChart({ semesters, maxGrade }: { semesters: ReturnType<typeof bySemester>; maxGrade: number }) {
+function GradeChart({
+  semesters,
+  maxGrade,
+  termLabel,
+}: {
+  semesters: ReturnType<typeof bySemester>;
+  maxGrade: number;
+  termLabel: string;
+}) {
   const entries = semesters.slice(-6);
   const points = entries.map((entry, index) => {
     const x = entries.length === 1 ? 160 : 24 + (index * 272) / (entries.length - 1);
@@ -133,7 +210,7 @@ function GradeChart({ semesters, maxGrade }: { semesters: ReturnType<typeof bySe
             className="grade-chart"
             viewBox="0 0 320 132"
             role="img"
-            aria-label="Grade point average by semester"
+            aria-label={`Grade point average by ${termLabel}`}
           >
             <defs>
               <linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1">
@@ -164,7 +241,7 @@ function GradeChart({ semesters, maxGrade }: { semesters: ReturnType<typeof bySe
       ) : (
         <div className="chart-empty">
           <span className="chart-empty-icon"><Icon name="spark" size={20} /></span>
-          <p>Your semester-by-semester story will show up here.</p>
+          <p>Your {termLabel}-by-{termLabel} story will show up here.</p>
         </div>
       )}
     </div>
@@ -176,6 +253,7 @@ export default function Home() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [schools, setSchools] = useState<School[]>([]);
   const [school, setSchool] = useState<School | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -183,9 +261,26 @@ export default function Home() {
   const [clearingResults, setClearingResults] = useState(false);
   const [q, setQ] = useState("");
   const [semesterFilter, setSemesterFilter] = useState("all");
-  const [form, setForm] = useState({ semester: "", code: "", credits: "", grade: "" });
+  const [courseForm, setCourseForm] = useState<CourseFormState>({
+    year: "",
+    term: "",
+    rows: [createCourseFormRow("course-row-0")],
+  });
+  const nextCourseRowId = useRef(1);
   const [showCourseForm, setShowCourseForm] = useState(false);
   const [schoolSearch, setSchoolSearch] = useState("");
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<ProfileDraft>({
+    schoolId: "",
+    customInstitution: false,
+    institutionName: "",
+    fallbackScale: "5.0",
+    academicCalendar: "semesters",
+    program: "",
+    currentLevel: "",
+    currentTerm: "",
+    graduationCredits: "",
+  });
   const [goal, setGoal] = useState(3.5);
   const [pageError, setPageError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -211,7 +306,10 @@ export default function Home() {
 
       const [schoolsResult, profileResult, coursesResult] = await Promise.all([
         supabase.from("schools").select("*").order("name"),
-        supabase.from("profiles").select("school_id").maybeSingle(),
+        supabase
+          .from("profiles")
+          .select("user_id, school_id, institution_name, grading_scale, academic_calendar, program, current_level, current_term, graduation_credits")
+          .maybeSingle(),
         supabase.from("courses").select("*").order("created_at"),
       ]);
       if (schoolsResult.error) throw schoolsResult.error;
@@ -222,12 +320,42 @@ export default function Home() {
         ...item,
         grades: gradeScaleForSchool(item.name, item.grades),
       }));
+      const savedProfile = profileResult.data as Profile | null;
       setSchools(all);
-      setSchool(all.find((item) => item.id === profileResult.data?.school_id) ?? null);
+      setProfile(savedProfile);
+      const savedSchool = all.find((item) => item.id === savedProfile?.school_id);
+      const customScale = savedProfile?.grading_scale;
+      setSchool(
+        savedSchool ??
+          (customScale && savedProfile?.institution_name
+            ? {
+                id: savedProfile.user_id,
+                name: savedProfile.institution_name,
+                grades: customScale,
+              }
+            : null),
+      );
+      setProfileDraft({
+        schoolId: savedProfile?.school_id ?? "",
+        customInstitution: !savedProfile?.school_id && Boolean(savedProfile?.institution_name),
+        institutionName: savedProfile?.institution_name ?? "",
+        fallbackScale:
+          savedProfile?.grading_scale &&
+          Object.values(savedProfile.grading_scale).some((value) => value > 4)
+            ? "5.0"
+            : "4.0",
+        academicCalendar: savedProfile?.academic_calendar ?? "semesters",
+        program: savedProfile?.program ?? "",
+        currentLevel: savedProfile?.current_level ?? "",
+        currentTerm: savedProfile?.current_term ?? "",
+        graduationCredits:
+          savedProfile?.graduation_credits == null
+            ? ""
+            : String(savedProfile.graduation_credits),
+      });
       setCourses((coursesResult.data ?? []) as Course[]);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not load your academic record.";
-      setPageError(message);
+      setPageError(academicRecordLoadError(error));
     } finally {
       setLoading(false);
     }
@@ -273,7 +401,27 @@ export default function Home() {
   const degreeClassification = school
     ? degreeClassificationForSchool(school.name, currentGpa)
     : { status: "unsupported" as const };
-  const totalCredits = courses.reduce((total, course) => total + Number(course.credits || 0), 0);
+  const earnedCredits = school
+    ? courses.reduce(
+        (total, course) =>
+          total + (school.grades[course.grade] > 0 ? Number(course.credits || 0) : 0),
+        0,
+      )
+    : 0;
+  const graduationCredits = Number(profile?.graduation_credits ?? 0);
+  const degreeProgress =
+    graduationCredits > 0 ? Math.min((earnedCredits / graduationCredits) * 100, 100) : 0;
+  const profileComplete = Boolean(
+    profile &&
+      school &&
+      (profile.institution_name || school.name) &&
+      profile.academic_calendar &&
+      profile.program?.trim() &&
+      profile.current_level?.trim() &&
+      profile.current_term,
+  );
+  const academicTermLabel =
+    profile?.academic_calendar === "trimesters" ? "trimester" : "semester";
   const courseSemesters = [...new Set(courses.map((course) => course.semester))];
   const filteredCourses = courses
     .slice()
@@ -285,7 +433,8 @@ export default function Home() {
       return matchesSearch && (semesterFilter === "all" || course.semester === semesterFilter);
     });
 
-  async function chooseSchool(id: string) {
+  async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setSaving(true);
     try {
       const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -294,14 +443,59 @@ export default function Home() {
         router.replace("/login");
         return;
       }
-      const { error } = await supabase.from("profiles").upsert({ user_id: user.id, school_id: id });
+      const selectedSchool = profileDraft.customInstitution
+        ? null
+        : schools.find((item) => item.id === profileDraft.schoolId);
+      if (!profileDraft.customInstitution && !selectedSchool) {
+        throw new Error("Choose an institution or select the unlisted-institution option.");
+      }
+
+      const institutionName = profileDraft.customInstitution
+        ? profileDraft.institutionName.trim()
+        : selectedSchool?.name ?? "";
+      const program = profileDraft.program.trim();
+      const currentLevel = profileDraft.currentLevel.trim();
+      if (!institutionName || !program || !currentLevel || !profileDraft.currentTerm) {
+        throw new Error("Complete the institution, program, current level, and academic term fields.");
+      }
+      const grades = selectedSchool
+        ? selectedSchool.grades
+        : fallbackGradeScale(profileDraft.fallbackScale);
+      const graduationCreditsValue = profileDraft.graduationCredits.trim()
+        ? Number(profileDraft.graduationCredits)
+        : null;
+      if (
+        graduationCreditsValue !== null &&
+        (!Number.isFinite(graduationCreditsValue) || graduationCreditsValue <= 0)
+      ) {
+        throw new Error("Graduation credits must be a number greater than zero.");
+      }
+
+      const updatedProfile: Profile = {
+        user_id: user.id,
+        school_id: selectedSchool?.id ?? null,
+        institution_name: institutionName,
+        grading_scale: selectedSchool ? null : grades,
+        academic_calendar: profileDraft.academicCalendar,
+        program,
+        current_level: currentLevel,
+        current_term: profileDraft.currentTerm,
+        graduation_credits: graduationCreditsValue,
+      };
+      const { error } = await supabase.from("profiles").upsert(updatedProfile);
       if (error) throw error;
-      const selected = schools.find((item) => item.id === id);
-      if (!selected) throw new Error("That institution is no longer available.");
-      setSchool(selected);
-      notify("Your institution has been updated.");
+      setProfile(updatedProfile);
+      setSchool(
+        selectedSchool ?? {
+          id: user.id,
+          name: institutionName,
+          grades,
+        },
+      );
+      setEditingProfile(false);
+      notify("Your academic profile has been saved.");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not save your institution.", "error");
+      notify(error instanceof Error ? error.message : "Could not save your academic profile.", "error");
     } finally {
       setSaving(false);
     }
@@ -310,34 +504,64 @@ export default function Home() {
   async function addCourse(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!school || clearingResults) return;
-    const grade = Object.keys(school.grades).find(
-      (item) => item.toLowerCase() === form.grade.trim().toLowerCase(),
-    );
-    const credits = Number(form.credits);
-    if (!grade) {
-      notify(`Choose a grade from your school's scale: ${Object.keys(school.grades).join(", ")}`, "error");
+    const year = courseForm.year.trim();
+    const term = courseForm.term;
+    if (!year || !term) {
+      notify("Enter a year or level and choose an academic term.", "error");
       return;
     }
-    if (!Number.isFinite(credits) || credits <= 0) {
-      notify("Credit units must be a number greater than zero.", "error");
+    const semester = `${year} — ${term}`;
+    const rows: Array<{ semester: string; code: string; credits: number; grade: string }> = [];
+    for (const [index, row] of courseForm.rows.entries()) {
+      const grade = Object.keys(school.grades).find(
+        (item) => item.toLowerCase() === row.grade.trim().toLowerCase(),
+      );
+      const credits = Number(row.credits);
+      if (!row.code.trim()) {
+        notify(`Enter a course code for course ${index + 1}.`, "error");
+        return;
+      }
+      if (!grade) {
+        notify(
+          `Choose a valid grade for course ${index + 1}: ${Object.keys(school.grades).join(", ")}.`,
+          "error",
+        );
+        return;
+      }
+      if (!Number.isFinite(credits) || credits <= 0) {
+        notify(`Credit units for course ${index + 1} must be greater than zero.`, "error");
+        return;
+      }
+      rows.push({
+        semester,
+        code: row.code.trim().toUpperCase(),
+        credits,
+        grade,
+      });
+    }
+
+    const duplicateCodes = rows
+      .map((course) => normalizeKey(course.code))
+      .filter((code, index, codes) => codes.indexOf(code) !== index);
+    if (duplicateCodes.length) {
+      notify("Each course code can only appear once in this submission.", "error");
       return;
     }
 
     setSaving(true);
     try {
-      const { error } = await supabase.from("courses").insert({
-        semester: form.semester.trim(),
-        code: form.code.trim().toUpperCase(),
-        credits,
-        grade,
-      });
+      const { error } = await supabase.from("courses").insert(rows);
       if (error) throw error;
-      setForm({ semester: "", code: "", credits: "", grade: "" });
+      setCourseForm({
+        year: "",
+        term: "",
+        rows: [createCourseFormRow(`course-row-${nextCourseRowId.current++}`)],
+      });
       setShowCourseForm(false);
       await load();
-      notify("Course added to your record.");
+      notify(`${rows.length} ${rows.length === 1 ? "course was" : "courses were"} added to your record.`);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not add this course.", "error");
+      notify(error instanceof Error ? error.message : "Could not add these courses.", "error");
     } finally {
       setSaving(false);
     }
@@ -566,7 +790,7 @@ export default function Home() {
     );
   }
 
-  if (!school) {
+  if (!school || !profileComplete || editingProfile) {
     const matchingSchools = schools.filter((item) =>
       item.name.toLowerCase().includes(schoolSearch.toLowerCase()),
     );
@@ -579,36 +803,190 @@ export default function Home() {
         <section className="onboarding-card">
           <div className="onboarding-orbit"><Icon name="book" size={28} /></div>
           <p className="eyebrow">A little context first</p>
-          <h1>Where are you studying?</h1>
-          <p className="muted-copy">Your institution sets the grading scale we use to calculate your GPA.</p>
-          <label className="search-field institution-search">
-            <Icon name="search" size={18} />
-            <input
-              aria-label="Search institutions"
-              placeholder="Search institutions"
-              value={schoolSearch}
-              onChange={(event) => setSchoolSearch(event.target.value)}
-            />
-          </label>
-          <div className="school-options">
-            {matchingSchools.map((item) => (
-              <button
-                className="school-option"
-                key={item.id}
-                disabled={saving}
-                onClick={() => void chooseSchool(item.id)}
-              >
-                <span className="school-monogram">{item.name.slice(0, 1).toUpperCase()}</span>
-                <span>{item.name}</span>
-                <span className="school-arrow">↗</span>
-              </button>
-            ))}
-            {!matchingSchools.length && (
-              <p className="no-schools">
-                {schools.length ? "No institutions match that search." : "No institutions are available yet. Ask your administrator to add one."}
+          <h1>Set up your study profile</h1>
+          <p className="muted-copy">Tell us about your institution and current program so your progress is organized around your academic calendar.</p>
+          <form className="onboarding-form" onSubmit={(event) => void saveProfile(event)}>
+            <label className="form-field">
+              <span>Find your institution</span>
+              <span className="search-field institution-search">
+                <Icon name="search" size={18} />
+                <input
+                  aria-label="Search institutions"
+                  placeholder="Search institutions"
+                  value={schoolSearch}
+                  onChange={(event) => setSchoolSearch(event.target.value)}
+                />
+              </span>
+            </label>
+            {!profileDraft.customInstitution && (
+              <div className="school-options" aria-label="Institution choices">
+                {matchingSchools.slice(0, 30).map((item) => (
+                  <button
+                    className={`school-option${profileDraft.schoolId === item.id ? " school-option-selected" : ""}`}
+                    key={item.id}
+                    type="button"
+                    disabled={saving}
+                    aria-pressed={profileDraft.schoolId === item.id}
+                    onClick={() =>
+                      setProfileDraft((draft) => ({
+                        ...draft,
+                        schoolId: item.id,
+                        institutionName: item.name,
+                      }))
+                    }
+                  >
+                    <span className="school-monogram">{item.name.slice(0, 1).toUpperCase()}</span>
+                    <span>{item.name}</span>
+                    {profileDraft.schoolId === item.id && <span className="school-arrow">Selected</span>}
+                  </button>
+                ))}
+                {!matchingSchools.length && (
+                  <p className="no-schools">
+                    {schools.length ? "No institutions match that search." : "No listed institutions are available."}
+                  </p>
+                )}
+              </div>
+            )}
+            <button
+              className="text-button profile-fallback-toggle"
+              type="button"
+              disabled={saving}
+              onClick={() =>
+                setProfileDraft((draft) => ({
+                  ...draft,
+                  customInstitution: !draft.customInstitution,
+                  schoolId: "",
+                }))
+              }
+            >
+              {profileDraft.customInstitution ? "Choose a listed institution instead" : "My institution isn’t listed"}
+            </button>
+            {profileDraft.customInstitution && (
+              <div className="profile-fields-grid">
+                <label className="form-field form-full">
+                  <span>Institution name</span>
+                  <input
+                    required
+                    maxLength={160}
+                    placeholder="Enter your institution"
+                    value={profileDraft.institutionName}
+                    onChange={(event) =>
+                      setProfileDraft({ ...profileDraft, institutionName: event.target.value })
+                    }
+                  />
+                </label>
+                <label className="form-field form-full">
+                  <span>Fallback grading scale</span>
+                  <select
+                    value={profileDraft.fallbackScale}
+                    onChange={(event) =>
+                      setProfileDraft({
+                        ...profileDraft,
+                        fallbackScale: event.target.value as FallbackScale,
+                      })
+                    }
+                  >
+                    <option value="5.0">Standard 5.0 scale (A–F)</option>
+                    <option value="4.0">Standard 4.0 scale (A–F)</option>
+                  </select>
+                </label>
+              </div>
+            )}
+            {!profileDraft.customInstitution && schools.some((item) => item.id === profileDraft.schoolId) && (
+              <p className="selected-institution">
+                Using {schools.find((item) => item.id === profileDraft.schoolId)?.name}
               </p>
             )}
-          </div>
+            <div className="profile-fields-grid">
+              <label className="form-field">
+                <span>Academic calendar</span>
+                <select
+                  required
+                  value={profileDraft.academicCalendar}
+                  onChange={(event) => {
+                    const academicCalendar = event.target.value as ProfileDraft["academicCalendar"];
+                    setProfileDraft({
+                      ...profileDraft,
+                      academicCalendar,
+                      currentTerm: termsForCalendar(academicCalendar)[0],
+                    });
+                  }}
+                >
+                  <option value="semesters">Semesters</option>
+                  <option value="trimesters">Trimesters</option>
+                </select>
+              </label>
+              <label className="form-field">
+                <span>Current semester / trimester</span>
+                <select
+                  required
+                  value={profileDraft.currentTerm}
+                  onChange={(event) =>
+                    setProfileDraft({ ...profileDraft, currentTerm: event.target.value })
+                  }
+                >
+                  <option value="" disabled>Select term</option>
+                  {profileDraft.currentTerm &&
+                    !termsForCalendar(profileDraft.academicCalendar).includes(profileDraft.currentTerm) && (
+                      <option value={profileDraft.currentTerm}>{profileDraft.currentTerm}</option>
+                    )}
+                  {termsForCalendar(profileDraft.academicCalendar).map((term) => (
+                    <option key={term} value={term}>{term}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="form-field form-full">
+                <span>Program or major</span>
+                <input
+                  required
+                  maxLength={160}
+                  placeholder="e.g. Computer Science, B.Sc."
+                  value={profileDraft.program}
+                  onChange={(event) => setProfileDraft({ ...profileDraft, program: event.target.value })}
+                />
+              </label>
+              <label className="form-field form-full">
+                <span>Current year / level</span>
+                <input
+                  required
+                  maxLength={80}
+                  placeholder="e.g. Year 2 / 200 Level"
+                  value={profileDraft.currentLevel}
+                  onChange={(event) =>
+                    setProfileDraft({ ...profileDraft, currentLevel: event.target.value })
+                  }
+                />
+              </label>
+              <label className="form-field form-full">
+                <span>Total graduation credits <small>(optional)</small></span>
+                <input
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  placeholder="e.g. 120"
+                  value={profileDraft.graduationCredits}
+                  onChange={(event) =>
+                    setProfileDraft({ ...profileDraft, graduationCredits: event.target.value })
+                  }
+                />
+              </label>
+            </div>
+            <div className="profile-form-actions">
+              {profileComplete && (
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={() => setEditingProfile(false)}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+              )}
+              <button className="button button-primary" type="submit" disabled={saving}>
+                {saving ? "Saving…" : "Save study profile"}
+              </button>
+            </div>
+          </form>
           <button className="text-button onboarding-signout" onClick={() => void signOut()}>Sign out</button>
         </section>
       </main>
@@ -634,9 +1012,9 @@ export default function Home() {
 
         <div className="sidebar-bottom">
           <div className="sidebar-label">Your institution</div>
-          <button className="institution-card" onClick={() => setSchool(null)}>
+          <button className="institution-card" onClick={() => setEditingProfile(true)}>
             <span className="school-monogram">{school.name.slice(0, 1).toUpperCase()}</span>
-            <span className="institution-name">{school.name}<small>Grading scale set</small></span>
+            <span className="institution-name">{school.name}<small>{profile?.program ?? "Academic profile"}</small></span>
             <Icon name="chevron" size={16} />
           </button>
           <button className="nav-item account-button" onClick={() => void signOut()}>
@@ -652,7 +1030,10 @@ export default function Home() {
             <span className="brand-mark"><Icon name="spark" size={19} /></span>
             <span>stride</span>
           </a>
-          <button className="mobile-signout" onClick={() => void signOut()}>Sign out</button>
+          <div className="mobile-header-actions">
+            <button className="mobile-profile" onClick={() => setEditingProfile(true)}>Profile</button>
+            <button className="mobile-signout" onClick={() => void signOut()}>Sign out</button>
+          </div>
         </header>
         <div className="page-container">
           <div className="topline">
@@ -663,8 +1044,10 @@ export default function Home() {
           <section className="page-heading">
             <div>
               <p className="eyebrow">YOUR ACADEMIC JOURNEY</p>
-              <h1>Your semester, in focus.</h1>
-              <p className="heading-subtitle">A clear view of how far you’ve come — and where you’re headed.</p>
+              <h1>Your academic journey, in focus.</h1>
+              <p className="heading-subtitle">
+                {[profile?.program, profile?.current_level, profile?.current_term, school.name].filter(Boolean).join(" · ")}
+              </p>
             </div>
             <div className="heading-actions">
               <button className="button button-secondary" onClick={() => fileInput.current?.click()} disabled={uploading || clearingResults || saving}>
@@ -697,7 +1080,7 @@ export default function Home() {
               </div>
               <p className="hero-caption">
                 {courses.length
-                  ? `Based on ${courses.length} ${courses.length === 1 ? "course" : "courses"} across ${semesters.length} ${semesters.length === 1 ? "semester" : "semesters"}.`
+                  ? `Based on ${courses.length} ${courses.length === 1 ? "course" : "courses"} across ${semesters.length} ${semesters.length === 1 ? academicTermLabel : `${academicTermLabel}s`}.`
                   : "Add your first course to see your academic progress take shape."}
               </p>
               <div className="hero-scale">
@@ -727,12 +1110,12 @@ export default function Home() {
             <article className="metric-card">
               <span className="metric-icon metric-icon-mint"><Icon name="spark" size={19} /></span>
               <span className="metric-label">Credits earned</span>
-              <strong className="metric-value">{totalCredits.toLocaleString()}</strong>
+              <strong className="metric-value">{earnedCredits.toLocaleString()}</strong>
               <span className="metric-footnote">Credit units completed</span>
             </article>
             <article className="metric-card">
               <span className="metric-icon metric-icon-peach"><Icon name="file" size={19} /></span>
-              <span className="metric-label">Semesters tracked</span>
+              <span className="metric-label">Terms tracked</span>
               <strong className="metric-value">{semesters.length}</strong>
               <span className="metric-footnote">Your learning timeline</span>
             </article>
@@ -756,6 +1139,31 @@ export default function Home() {
             </article>
           </section>
 
+          {graduationCredits > 0 && (
+            <section className="degree-progress panel" aria-label="Degree credit progress">
+              <div className="degree-progress-heading">
+                <div>
+                  <p className="eyebrow">YOUR DEGREE</p>
+                  <h2>Credit progress</h2>
+                </div>
+                <strong>
+                  {earnedCredits.toLocaleString()} <span>/ {graduationCredits.toLocaleString()} credits</span>
+                </strong>
+              </div>
+              <div
+                className="degree-progress-track"
+                role="progressbar"
+                aria-label="Degree credits completed"
+                aria-valuemin={0}
+                aria-valuemax={graduationCredits}
+                aria-valuenow={Math.min(earnedCredits, graduationCredits)}
+              >
+                <span style={{ width: `${degreeProgress}%` }} />
+              </div>
+              <p>{Math.round(degreeProgress)}% of your graduation-credit target</p>
+            </section>
+          )}
+
           <section className="insights-grid">
             <article className="panel trend-panel">
               <div className="panel-heading">
@@ -763,9 +1171,9 @@ export default function Home() {
                   <p className="eyebrow">THE BIG PICTURE</p>
                   <h2>Your GPA over time</h2>
                 </div>
-                <span className="panel-meta">Last {Math.min(semesters.length, 6)} semesters</span>
+                <span className="panel-meta">Last {Math.min(semesters.length, 6)} {academicTermLabel}s</span>
               </div>
-              <GradeChart semesters={semesters} maxGrade={maxGrade || 4} />
+              <GradeChart semesters={semesters} maxGrade={maxGrade || 4} termLabel={academicTermLabel} />
             </article>
 
             <article className="panel goal-panel">
@@ -848,8 +1256,8 @@ export default function Home() {
               </label>
               <label className="filter-field">
                 <Icon name="filter" size={16} />
-                <select aria-label="Filter by semester" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)}>
-                  <option value="all">All semesters</option>
+                <select aria-label="Filter by academic term" value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)}>
+                  <option value="all">All terms</option>
                   {courseSemesters.map((semester) => <option key={semester} value={semester}>{semester}</option>)}
                 </select>
                 <Icon name="chevron" size={15} />
@@ -860,7 +1268,7 @@ export default function Home() {
               <div className="course-table-wrap">
                 <table className="course-table">
                   <thead>
-                    <tr><th>COURSE</th><th>SEMESTER</th><th>CREDITS</th><th>GRADE</th><th><span className="visually-hidden">Actions</span></th></tr>
+                    <tr><th>COURSE</th><th>ACADEMIC TERM</th><th>CREDITS</th><th>GRADE</th><th><span className="visually-hidden">Actions</span></th></tr>
                   </thead>
                   <tbody>
                     {filteredCourses.map((course) => {
@@ -910,55 +1318,129 @@ export default function Home() {
               <span className="modal-icon"><Icon name="book" size={20} /></span>
               <button className="icon-button modal-close" onClick={() => setShowCourseForm(false)} aria-label="Close dialog"><Icon name="x" /></button>
               <p className="eyebrow">ADD TO YOUR RECORD</p>
-              <h2 id="course-modal-title">One course at a time.</h2>
-              <p className="muted-copy">Enter the result as it appears on your transcript.</p>
+              <h2 id="course-modal-title">Add courses at once.</h2>
+              <p className="muted-copy">Choose the year and term once, then add every course from that period.</p>
             </div>
             <form className="course-form" onSubmit={(event) => void addCourse(event)}>
-              <label className="form-field form-full">
-                <span>Semester</span>
-                <input
-                  list="semester-options"
-                  required
-                  placeholder="e.g. Year 1 — Semester 1"
-                  value={form.semester}
-                  onChange={(event) => setForm({ ...form, semester: event.target.value })}
-                />
-                <datalist id="semester-options">{courseSemesters.map((semester) => <option key={semester} value={semester} />)}</datalist>
-              </label>
-              <label className="form-field form-full">
-                <span>Course code</span>
+              <label className="form-field">
+                <span>Year / level</span>
                 <input
                   required
-                  maxLength={32}
-                  placeholder="e.g. BIO 101"
-                  value={form.code}
-                  onChange={(event) => setForm({ ...form, code: event.target.value })}
+                  maxLength={80}
+                  placeholder="e.g. Year 2 / 200 Level"
+                  value={courseForm.year}
+                  onChange={(event) => setCourseForm({ ...courseForm, year: event.target.value })}
                 />
               </label>
               <label className="form-field">
-                <span>Credit units</span>
-                <input
+                <span>{academicTermLabel === "trimester" ? "Trimester" : "Semester"}</span>
+                <select
                   required
-                  type="number"
-                  min="0.1"
-                  step="0.1"
-                  placeholder="3"
-                  value={form.credits}
-                  onChange={(event) => setForm({ ...form, credits: event.target.value })}
-                />
-              </label>
-              <label className="form-field">
-                <span>Final grade</span>
-                <select required value={form.grade} onChange={(event) => setForm({ ...form, grade: event.target.value })}>
-                  <option value="" disabled>Select grade</option>
-                  {Object.entries(school.grades).sort((a, b) => b[1] - a[1]).map(([grade, value]) => (
-                    <option key={grade} value={grade}>{grade} · {value.toFixed(1)} points</option>
+                  value={courseForm.term}
+                  onChange={(event) => setCourseForm({ ...courseForm, term: event.target.value })}
+                >
+                  <option value="" disabled>Select term</option>
+                  {termsForCalendar(profile?.academic_calendar ?? "semesters").map((term) => (
+                    <option key={term} value={term}>{term}</option>
                   ))}
                 </select>
               </label>
+              <div className="course-entry-list form-full">
+                {courseForm.rows.map((row, index) => (
+                  <div className="course-entry-row" key={row.id}>
+                    <label className="form-field">
+                      <span>Course code</span>
+                      <input
+                        required
+                        maxLength={32}
+                        placeholder="e.g. BIO 101"
+                        value={row.code}
+                        onChange={(event) =>
+                          setCourseForm({
+                            ...courseForm,
+                            rows: courseForm.rows.map((item) =>
+                              item.id === row.id ? { ...item, code: event.target.value } : item,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span>Credits</span>
+                      <input
+                        required
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        placeholder="3"
+                        value={row.credits}
+                        onChange={(event) =>
+                          setCourseForm({
+                            ...courseForm,
+                            rows: courseForm.rows.map((item) =>
+                              item.id === row.id ? { ...item, credits: event.target.value } : item,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span>Final grade</span>
+                      <select
+                        required
+                        value={row.grade}
+                        onChange={(event) =>
+                          setCourseForm({
+                            ...courseForm,
+                            rows: courseForm.rows.map((item) =>
+                              item.id === row.id ? { ...item, grade: event.target.value } : item,
+                            ),
+                          })
+                        }
+                      >
+                        <option value="" disabled>Select grade</option>
+                        {Object.entries(school.grades).sort((a, b) => b[1] - a[1]).map(([grade, value]) => (
+                          <option key={grade} value={grade}>{grade} · {value.toFixed(1)} pts</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      className="icon-button remove-course-row"
+                      type="button"
+                      aria-label={`Remove course ${index + 1}`}
+                      disabled={courseForm.rows.length === 1}
+                      onClick={() =>
+                        setCourseForm({
+                          ...courseForm,
+                          rows: courseForm.rows.filter((item) => item.id !== row.id),
+                        })
+                      }
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                className="text-button add-course-row"
+                type="button"
+                onClick={() =>
+                  setCourseForm({
+                    ...courseForm,
+                    rows: [
+                      ...courseForm.rows,
+                      createCourseFormRow(`course-row-${nextCourseRowId.current++}`),
+                    ],
+                  })
+                }
+              >
+                <Icon name="plus" size={16} /> Add another course
+              </button>
               <div className="modal-actions">
                 <button className="button button-secondary" type="button" onClick={() => setShowCourseForm(false)}>Cancel</button>
-                <button className="button button-primary" type="submit" disabled={saving || clearingResults}>{saving ? "Saving…" : "Save course"}</button>
+                <button className="button button-primary" type="submit" disabled={saving || clearingResults}>
+                  {saving ? "Saving…" : `Save ${courseForm.rows.length} ${courseForm.rows.length === 1 ? "course" : "courses"}`}
+                </button>
               </div>
             </form>
           </section>
